@@ -59,6 +59,7 @@ namespace BerikPOS
             {
                 await Task.Run(() => engine.Start(t => BeginInvoke(new Action(() => splash.Text = t))));
                 agent = new Agent(engine.AgentPort, engine);
+                Updater.Agent = agent;
 
                 var st = await Task.Run(() => agent.Call("status"));
                 if (!st.Bool("linked"))

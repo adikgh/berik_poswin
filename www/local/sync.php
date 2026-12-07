@@ -58,6 +58,30 @@
 		if (@$s['pull_ver'] !== APP_VER || strtotime((string)@$s['last_pull']) < time() - 900) { try { $r['pull'] = pull(); } catch (Throwable $e) { $r['pull'] = ['ok' => false, 'error' => $e->getMessage()]; } }
 		out($r);
 	}
+	// Программа жаңарту Windows 7-де: .NET GitHub-қа TLS арқылы қосыла алмайды, сондықтан PHP curl (OpenSSL) арқылы (2026-12-07)
+	if ($a == 'upd_release') {
+		$ch = curl_init('https://api.github.com/repos/adikgh/berik_poswin/releases/latest');
+		curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => 60, CURLOPT_USERAGENT => 'BerikPOS', CURLOPT_FOLLOWLOCATION => true]);
+		if (ini_get('curl.cainfo')) curl_setopt($ch, CURLOPT_CAINFO, ini_get('curl.cainfo'));
+		$b = curl_exec($ch); $err = curl_error($ch); curl_close($ch);
+		$j = json_decode((string)$b, true);
+		if (!is_array($j) || empty($j['tag_name'])) fail('no_connection', 502, ['detail' => $err]);
+		$url = null;
+		foreach ((array)@$j['assets'] as $as) if (preg_match('/\.exe$/i', (string)@$as['name'])) $url = $as['browser_download_url'];
+		out(['ok' => true, 'tag' => $j['tag_name'], 'url' => $url]);
+	}
+	if ($a == 'upd_download') {
+		$url = (string)@$in['url']; $file = (string)@$in['file'];
+		if (!preg_match('#^https://github\.com/adikgh/berik_poswin/releases/download/[^\s]+\.exe$#i', $url) || !preg_match('/\.exe$/i', $file)) fail('bad_input');
+		@set_time_limit(1800);
+		$fp = fopen($file, 'wb'); if (!$fp) fail('no_file');
+		$ch = curl_init($url);
+		curl_setopt_array($ch, [CURLOPT_FILE => $fp, CURLOPT_CONNECTTIMEOUT => 15, CURLOPT_TIMEOUT => 1800, CURLOPT_USERAGENT => 'BerikPOS', CURLOPT_FOLLOWLOCATION => true]);
+		if (ini_get('curl.cainfo')) curl_setopt($ch, CURLOPT_CAINFO, ini_get('curl.cainfo'));
+		$ok = curl_exec($ch); $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE); $err = curl_error($ch); curl_close($ch); fclose($fp);
+		if (!$ok || $code != 200 || filesize($file) < 1000000) { @unlink($file); fail('no_connection', 502, ['detail' => $err ?: 'HTTP '.$code]); }
+		out(['ok' => true, 'size' => filesize($file)]);
+	}
 	fail('bad_action');
 
 
