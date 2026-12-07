@@ -347,12 +347,76 @@ namespace BerikPOS
             return 0;
         }
 
+        // Чекті PNG етіп түсіріп (print стилімен), System.Drawing.Printing арқылы таңдалған принтерге басу
+        async Task PrintImage(CoreWebView2 cw, string printer)
+        {
+            try
+            {
+                int rw = OptInt(Opts(), "rw", 0, 0, 210);
+                string css = "html,body{margin:0!important;background:#fff!important}" + (rw > 0 ? "body{width:" + rw + "mm!important;padding:0 1mm!important;box-sizing:border-box}" : "");
+                try { await cw.ExecuteScriptAsync("(function(){var s=document.createElement('style');s.textContent='" + css + "';(document.head||document.documentElement).appendChild(s);})()"); } catch { }
+                try { await cw.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia", "{\"media\":\"print\"}"); } catch { }
+                await Task.Delay(150);
+                string r = await cw.ExecuteScriptAsync("(function(){var d=document.documentElement,b=document.body;var w=Math.ceil(Math.max(b?b.scrollWidth:0,b?b.getBoundingClientRect().right:0));var h=Math.ceil(Math.max(d.scrollHeight,b?b.scrollHeight:0,b?b.getBoundingClientRect().bottom+window.scrollY:0));return w+'x'+h;})()");
+                var wh = (r ?? "").Trim('"').Split('x');
+                int w = 0, h = 0;
+                if (wh.Length == 2) { int.TryParse(wh[0], out w); int.TryParse(wh[1], out h); }
+                if (w < 50) w = 280; if (w > 900) w = 900;
+                if (h < 50) h = 600; if (h > 12000) h = 12000;
+                string shot = await cw.CallDevToolsProtocolMethodAsync("Page.captureScreenshot",
+                    "{\"format\":\"png\",\"captureBeyondViewport\":true,\"clip\":{\"x\":0,\"y\":0,\"width\":" + w + ",\"height\":" + h + ",\"scale\":2}}");
+                try { await cw.CallDevToolsProtocolMethodAsync("Emulation.setEmulatedMedia", "{\"media\":\"\"}"); } catch { }
+                var data = Json.Parse(shot).Str("data");
+                if (string.IsNullOrEmpty(data)) throw new Exception("сурет түспеді");
+                Bitmap img;
+                using (var ms = new MemoryStream(Convert.FromBase64String(data))) img = new Bitmap(ms);
+                using (img)
+                using (var pd = new PrintDocument())
+                {
+                    pd.DocumentName = "Berik POS чек";
+                    pd.PrintController = new StandardPrintController(); // «Печать...» терезесі шықпайды
+                    if (!string.IsNullOrEmpty(printer)) pd.PrinterSettings.PrinterName = printer;
+                    if (!pd.PrinterSettings.IsValid)
+                    {
+                        Log.W("print img: printer invalid " + printer);
+                        Ui.Msg(this, "Принтер табылмады: " + printer + "\nМәзір ▸ «Принтер» арқылы чек принтерін таңдаңыз.", "Чек басылмады", error: true);
+                        return;
+                    }
+                    pd.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
+                    pd.OriginAtMargins = false;
+                    int y = 0; // суреттің қай жерінен жалғасады (px)
+                    pd.PrintPage += (s, e) =>
+                    {
+                        var pa = e.PageSettings.PrintableArea; // 1/100 дюйм
+                        float pw = pa.Width > 50 ? pa.Width : 283; // 72 мм
+                        float scale = pw / img.Width;              // сурет px → 1/100 дюйм
+                        float ph = pa.Height > 50 ? pa.Height : 1169;
+                        int srcH = (int)Math.Min(img.Height - y, ph / scale);
+                        e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                        e.Graphics.DrawImage(img, new RectangleF(0, 0, pw, srcH * scale), new RectangleF(0, y, img.Width, srcH), GraphicsUnit.Pixel);
+                        y += srcH;
+                        e.HasMorePages = y < img.Height - 2;
+                    };
+                    pd.Print();
+                }
+                Log.W($"print img: {printer} {w}x{h} ok");
+            }
+            catch (Exception ex)
+            {
+                Log.W("print img: " + printer + " " + ex);
+                Ui.Msg(this, "Чек басылмады: " + printer + "\n" + ex.Message, "Чек басылмады", error: true);
+            }
+        }
+
         async Task PrintSilent(CoreWebView2 cw, bool kitchen = false)
         {
             // Принтер әлі таңдалмаса — бірінші рет таңдатамыз
             // Чек ешнәрсе сұрамай бірден шығады: принтер таңдалмаса — Windows-тың әдепкі принтері
             // (баптау терезесі тек «Принтер» батырмасынан ашылады, user 2026-11-25)
             string printer = kitchen ? KitchenPrinter() : ChosenPrinter();
+            // Windows 7 (WebView2 109): PrintAsync сенімсіз — «Проверьте принтер…» терезесі, OtherError, кейде мүлде шықпайды
+            // (2026-12-07, XP-80C USB + желідегі кухня принтері). Онда чекті сурет етіп алып, Windows-тың өз печатімен басамыз
+            if (OldWindows()) { await PrintImage(cw, printer); return; }
             try
             {
                 // Windows 10/11 (жаңа WebView2): нақты принтерге, диалогсыз
