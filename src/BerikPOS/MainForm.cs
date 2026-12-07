@@ -526,6 +526,7 @@ namespace BerikPOS
                 case "bpw:menu": await Sync("menu", true); break;
                 case "bpw:push": await Sync("push", true); break;
                 case "bpw:printer": OpenPrinters(); break;
+                case "bpw:update": await Updater.Check(this, () => Sync("push", false), true); break;
                 case "bpw:server": await ChangeServer(); break;
                 case "bpw:diag": await ShowDiag(); break;
             }
@@ -564,6 +565,7 @@ function mount(){
  +'<div class=""bpw_i"" data-c=""bpw:push"">Серверге жүктеу</div>'
  +'<div class=""bpw_i"" data-c=""bpw:menu"">Менюді жаңарту</div>'
  +'<div class=""bpw_i"" data-c=""bpw:printer"">Принтер</div>'
+ +'<div class=""bpw_i"" data-c=""bpw:update"">Программаны жаңарту</div>'
  +'<div class=""bpw_i"" data-c=""bpw:server"">Сервер</div>'
  +'<div class=""bpw_i"" data-c=""bpw:diag"">Диагностика</div></div>';
  var host=document.querySelector('.ub1_lx');
