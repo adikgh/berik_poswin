@@ -198,6 +198,12 @@
 			$now = date('Y-m-d H:i:s');
 			foreach ($r['json']['orders'] as $u => $sid) if (isset($hash[$u])) {
 				q("UPDATE retail_orders SET server_id = '".(int)$sid."', synced_at = '$now', sync_hash = '".$hash[$u][1]."' WHERE id = '".$hash[$u][0]."'"); $done++;
+				// Ортақ нөмір: сервер басқа нөмір берсе (сол күні басқа точкада бар болған), кассада да сол нөмір
+				if (isset($r['json']['nums'][$u])) {
+					q("UPDATE retail_orders SET number = '".(int)$r['json']['nums'][$u]."' WHERE id = '".$hash[$u][0]."'");
+					$h2 = md5(json_encode(order_item(row("SELECT * FROM retail_orders WHERE id = '".$hash[$u][0]."'"))));
+					q("UPDATE retail_orders SET sync_hash = '$h2' WHERE id = '".$hash[$u][0]."'");
+				}
 			}
 			foreach ($r['json']['shifts'] as $u => $sid) if (isset($shash[$u])) {
 				q("UPDATE retail_shifts SET server_id = '".(int)$sid."', synced_at = '$now', sync_hash = '".$shash[$u][1]."' WHERE id = '".$shash[$u][0]."'"); $sdone++;
@@ -265,6 +271,7 @@
 		if (!@$r['json']['ok']) return ['ok' => false, 'error' => @$r['json']['error'] ?: 'http_'.$r['code']];
 		$j = $r['json'];
 		ensure_local_cols();
+		num_floor(@$j['num']);
 		$have = tables();
 		if (!in_array('retail_orders', $have)) return ['ok' => false, 'error' => 'no_local_tables'];
 		$now = date('Y-m-d H:i:s');
@@ -309,6 +316,15 @@
 		$s = settings(); $s['state_hash'] = @$j['hash']; $s['last_state'] = $now; save_settings($s);
 		$res['shifts'] = $sn;
 		return $res;
+	}
+
+	// Ортақ нөмір (company.order_num_mode = 1): сервердегі бүгінгі ең үлкен нөмір. Касса коды (product::next_number_order)
+	// offline_num кестесі болса, жаңа нөмірді одан кем бермейді. Режим бөлек болса кесте босайды.
+	function num_floor($n) {
+		q("CREATE TABLE IF NOT EXISTS offline_num (day_s DATETIME NOT NULL PRIMARY KEY, max_num INT NOT NULL DEFAULT 0) ENGINE=InnoDB");
+		if (!is_array($n) || empty($n['s'])) { q("DELETE FROM offline_num"); return; }
+		q("INSERT INTO offline_num (day_s, max_num) VALUES (".sqlv($n['s']).", '".(int)@$n['max']."') ON DUPLICATE KEY UPDATE max_num = GREATEST(max_num, VALUES(max_num))");
+		q("DELETE FROM offline_num WHERE day_s < NOW() - INTERVAL 3 DAY");
 	}
 
 	// Серверден келген заказдарды жергілікті базаға жазу. Қайтарады: [жазылды, өткізілді]
