@@ -348,6 +348,33 @@ namespace BerikPOS
             return 0;
         }
 
+        // Суреттегі ақ емес бөліктің шекарасы (жан-жағынан 8px бос орын қалдырып)
+        static Rectangle InkBounds(Bitmap img)
+        {
+            int w = img.Width, h = img.Height, minX = w, minY = h, maxX = -1, maxY = -1;
+            var bd = img.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            try
+            {
+                var row = new byte[bd.Stride];
+                for (int y = 0; y < h; y++)
+                {
+                    System.Runtime.InteropServices.Marshal.Copy(bd.Scan0 + y * bd.Stride, row, 0, bd.Stride);
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = x * 4;
+                        if (row[i + 3] > 30 && (row[i] < 200 || row[i + 1] < 200 || row[i + 2] < 200))
+                        { if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y; }
+                    }
+                }
+            }
+            finally { img.UnlockBits(bd); }
+            if (maxX < 0) return new Rectangle(0, 0, w, h);
+            int pad = 8;
+            minX = Math.Max(0, minX - pad); minY = Math.Max(0, minY - pad);
+            maxX = Math.Min(w - 1, maxX + pad); maxY = Math.Min(h - 1, maxY + pad);
+            return new Rectangle(minX, minY, maxX - minX + 1, maxY - minY + 1);
+        }
+
         // Чекті PNG етіп түсіріп (print стилімен), System.Drawing.Printing арқылы таңдалған принтерге басу
         async Task PrintImage(CoreWebView2 cw, string printer)
         {
@@ -385,18 +412,28 @@ namespace BerikPOS
                     }
                     pd.DefaultPageSettings.Margins = new Margins(0, 0, 0, 0);
                     pd.OriginAtMargins = false;
-                    int y = 0; // суреттің қай жерінен жалғасады (px)
+                    // Ақ шеттерді кесіп тастаймыз: бет ені терезе енімен (600px) түсетін, чек қағаздың жартысына ғана шығатын (2026-12-07)
+                    var crop = InkBounds(img);
+                    var pa0 = pd.DefaultPageSettings.PrintableArea;            // 1/100 дюйм
+                    float pw = pa0.Width > 100 ? pa0.Width : 283;               // 72 мм
+                    float scale = pw / crop.Width;
+                    int totalH = (int)Math.Ceiling(crop.Height * scale) + 20;
+                    // Қағаз ұзындығы = чектің өз ұзындығы (драйвер 80×297 тұрса, артық бос қағаз шықпасын)
+                    try
+                    {
+                        int paperW = pd.DefaultPageSettings.PaperSize?.Width > 0 ? pd.DefaultPageSettings.PaperSize.Width : 315;
+                        pd.DefaultPageSettings.PaperSize = new PaperSize("Berik", paperW, Math.Max(100, totalH + (int)pa0.Top));
+                    }
+                    catch (Exception ex) { Log.W("print img paper: " + ex.Message); }
+                    int y = 0; // кесілген суреттің қай жерінен жалғасады (px)
                     pd.PrintPage += (s, e) =>
                     {
-                        var pa = e.PageSettings.PrintableArea; // 1/100 дюйм
-                        float pw = pa.Width > 50 ? pa.Width : 283; // 72 мм
-                        float scale = pw / img.Width;              // сурет px → 1/100 дюйм
-                        float ph = pa.Height > 50 ? pa.Height : 1169;
-                        int srcH = (int)Math.Min(img.Height - y, ph / scale);
+                        float ph = e.PageSettings.PrintableArea.Height > 50 ? e.PageSettings.PrintableArea.Height : 1169;
+                        int srcH = (int)Math.Min(crop.Height - y, ph / scale);
                         e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                        e.Graphics.DrawImage(img, new RectangleF(0, 0, pw, srcH * scale), new RectangleF(0, y, img.Width, srcH), GraphicsUnit.Pixel);
+                        e.Graphics.DrawImage(img, new RectangleF(0, 0, pw, srcH * scale), new RectangleF(crop.X, crop.Y + y, crop.Width, srcH), GraphicsUnit.Pixel);
                         y += srcH;
-                        e.HasMorePages = y < img.Height - 2;
+                        e.HasMorePages = y < crop.Height - 2;
                     };
                     pd.Print();
                 }
