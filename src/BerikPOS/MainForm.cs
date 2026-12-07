@@ -201,7 +201,10 @@ namespace BerikPOS
             int len = OptInt(o, "len", 0, 0, 3000);
             double h = len >= 30 ? len / 25.4
                 : contentIn > 0 ? Math.Max(2.0, Math.Min(120.0, contentIn * sc / 100.0 + 2 * m + 0.4)) : 297 / 25.4;
-            switch (o["paper"])
+            // Windows 7 (WebView2 109): өз қағаз өлшемін берсек, драйвер қабылдамай «Проверьте принтер или выберите другой принтер…»
+            // терезесі шығады (2026-12-07, XP-80C желідегі кухня принтері). Сондықтан онда драйвердің өз қағазы қалады
+            if (OldWindows()) { }
+            else switch (o["paper"])
             {
                 case "a4": ps.PageWidth = 210 / 25.4; ps.PageHeight = 297 / 25.4; break;
                 case "fixed": break; // принтер драйверінің өз қағазы (бұрынғыдай)
