@@ -58,7 +58,7 @@ namespace BerikPOS
             try
             {
                 await Task.Run(() => engine.Start(t => BeginInvoke(new Action(() => splash.Text = t))));
-                agent = new Agent(engine.AgentPort);
+                agent = new Agent(engine.AgentPort, engine);
 
                 var st = await Task.Run(() => agent.Call("status"));
                 if (!st.Bool("linked"))
@@ -425,6 +425,7 @@ namespace BerikPOS
                 case "bad_token": case "no_token": return "касса серверде өшірілген, қайта байлау керек";
                 case "too_many": return "тым көп қате әрекет, 10 минуттан кейін қайталаңыз";
                 case "busy": return "синхрон жүріп жатыр";
+                case "agent": return "программаның ішкі сервері жауап бермеді: программаны жауып, қайта ашыңыз";
                 default: return e ?? "белгісіз қате";
             }
         }

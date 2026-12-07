@@ -82,7 +82,8 @@ Name: "{commonappdata}\BerikPOS"; Permissions: users-modify
 [Files]
 Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedWebView2
-Source: "vc_redist.x86.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedVC
+; VC++ runtime программа папкасында да қалады: PHP ашылмаса программа оны өзі қайта орнатады (v1.0.27)
+Source: "vc_redist.x86.exe"; DestDir: "{app}\redist"; Flags: ignoreversion
 Source: "ndp48-web.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedNet48
 
 [Icons]
@@ -91,7 +92,7 @@ Name: "{autodesktop}\Berik POS"; Filename: "{app}\BerikPOS.exe"; Tasks: desktopi
 
 [Run]
 Filename: "{tmp}\ndp48-web.exe"; Parameters: "/q /norestart"; StatusMsg: ".NET Framework 4.8 орнатылуда (интернет керек, бірнеше минут)..."; Check: NeedNet48; Flags: waituntilterminated
-Filename: "{tmp}\vc_redist.x86.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Visual C++ runtime орнатылуда..."; Check: NeedVC; Flags: waituntilterminated
+Filename: "{app}\redist\vc_redist.x86.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Visual C++ runtime орнатылуда..."; Check: NeedVC; Flags: waituntilterminated
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "WebView2 орнатылуда..."; Check: NeedWebView2; Flags: waituntilterminated
 Filename: "{app}\BerikPOS.exe"; Description: "Berik POS ашу"; Flags: nowait postinstall skipifsilent
 ; Жаңартудан кейін (/SILENT) программа өзі ашылады
@@ -110,9 +111,14 @@ begin
 end;
 
 function NeedVC: Boolean;
-var n: Cardinal;
+var n, m: Cardinal;
 begin
-  Result := not (RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x86', 'Installed', n) and (n = 1));
+  // PHP 8.2 (vs16) кемінде 14.29 runtime керек; ескі VC++ 2015 (14.0) тұрса да Installed=1 болады,
+  // сондықтан тек Installed емес, нұсқасын да тексереміз (2026-12-07: клиент компьютерінде PHP ашылмады)
+  Result := True;
+  if RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x86', 'Installed', n) and (n = 1) then
+    if RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x86', 'Minor', m) then
+      Result := m < 30;
 end;
 
 function NeedNet48: Boolean;

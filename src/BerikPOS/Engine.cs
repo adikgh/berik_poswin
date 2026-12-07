@@ -111,12 +111,110 @@ namespace BerikPOS
             WriteDbConfig();
             string ini = WritePhpIni();
             string php = Path.Combine(Paths.Php, "php.exe");
-            SitePort = FreePort(8317);
-            procs.Add(Run(php, $"-c \"{ini}\" -S 127.0.0.1:{SitePort} -t \"{Path.Combine(Paths.Www, "site")}\"", false));
-            AgentPort = FreePort(SitePort + 1);
-            procs.Add(Run(php, $"-c \"{ini}\" -S 127.0.0.1:{AgentPort} -t \"{Paths.Www}\"", false));
-            for (int i = 0; i < 60 && !(PortOpen(SitePort) && PortOpen(AgentPort)); i++) Thread.Sleep(200);
+            StartPhp(php, ini);
+            if (!PhpUp())
+            {
+                // PHP іске қосылмады (2026-12-07: клиент компьютерінде «agent (Unable to connect to the remote server)»).
+                // Жиі себебі: компьютерде ескі Visual C++ 2015 runtime тұр, ал PHP 8.2-ге жаңасы (14.29+) керек.
+                string diag = PhpDiag(php, ini, out int code);
+                Log.W($"php not started: exit={code} {diag}");
+                string vc = Path.Combine(Paths.App, "redist", "vc_redist.x86.exe");
+                if (File.Exists(vc))
+                {
+                    status("Visual C++ runtime орнатылуда (рұқсат сұраса «Иә» басыңыз)...");
+                    try
+                    {
+                        var vp = Process.Start(new ProcessStartInfo(vc, "/install /passive /norestart") { UseShellExecute = true, Verb = "runas" });
+                        vp.WaitForExit(600000);
+                        Log.W("vc_redist exit: " + vp.ExitCode);
+                    }
+                    catch (Exception ex) { Log.W("vc_redist: " + ex.Message); }
+                    StopPhp();
+                    status("Касса іске қосылуда...");
+                    StartPhp(php, ini);
+                }
+                if (!PhpUp())
+                {
+                    diag = PhpDiag(php, ini, out code);
+                    Log.W($"php still not started: exit={code} {diag}");
+                    throw new Exception("Касса сервері (PHP) іске қосылмады." +
+                        (string.IsNullOrWhiteSpace(diag) ? "" : "\n" + diag.Trim()) +
+                        "\n\nКөмектеседі: Microsoft Visual C++ 2015-2022 (x86) орнатып, компьютерді қайта қосыңыз; антивирус php.exe-ні бұғаттамағанын тексеріңіз.");
+                }
+            }
             Log.W($"started db:{DbPort} site:{SitePort} agent:{AgentPort}");
+        }
+
+        readonly List<Process> phpProcs = new List<Process>();
+
+        void StartPhp(string php, string ini)
+        {
+            phpExe = php; phpIni = ini;
+            SitePort = FreePort(8317);
+            var a = Run(php, $"-c \"{ini}\" -S 127.0.0.1:{SitePort} -t \"{Path.Combine(Paths.Www, "site")}\"", false);
+            AgentPort = FreePort(SitePort + 1);
+            var b = Run(php, $"-c \"{ini}\" -S 127.0.0.1:{AgentPort} -t \"{Paths.Www}\"", false);
+            procs.Add(a); procs.Add(b); phpProcs.Add(a); phpProcs.Add(b);
+            // Баяу/ескі компьютерде PHP кешірек ашылады: 30 сек күтеміз, процесс құласа бірден тоқтаймыз
+            for (int i = 0; i < 150 && !PhpUp(); i++)
+            {
+                if (a.HasExited || b.HasExited) { Thread.Sleep(300); break; }
+                Thread.Sleep(200);
+            }
+        }
+
+        bool PhpUp() => PortOpen(SitePort) && PortOpen(AgentPort);
+
+        string phpExe, phpIni;
+        readonly object phpLock = new object();
+
+        // Жұмыс кезінде PHP құласа (антивирус, ұйқы режимі), сол порттарда қайта іске қосу
+        public bool EnsurePhp()
+        {
+            lock (phpLock)
+            {
+                if (phpExe == null) return false;
+                if (PhpUp()) return true;
+                Log.W("php down, restarting");
+                foreach (var p in phpProcs) { try { if (!p.HasExited) p.Kill(); } catch { } procs.Remove(p); }
+                phpProcs.Clear();
+                if (!PortOpen(SitePort)) { var a = Run(phpExe, $"-c \"{phpIni}\" -S 127.0.0.1:{SitePort} -t \"{Path.Combine(Paths.Www, "site")}\"", false); procs.Add(a); phpProcs.Add(a); }
+                if (!PortOpen(AgentPort)) { var b = Run(phpExe, $"-c \"{phpIni}\" -S 127.0.0.1:{AgentPort} -t \"{Paths.Www}\"", false); procs.Add(b); phpProcs.Add(b); }
+                for (int i = 0; i < 75 && !PhpUp(); i++) Thread.Sleep(200);
+                return PhpUp();
+            }
+        }
+
+        void StopPhp()
+        {
+            foreach (var p in phpProcs) { try { if (!p.HasExited) p.Kill(); } catch { } procs.Remove(p); }
+            phpProcs.Clear();
+        }
+
+        // php -v іске қосып, неге ашылмайтынын жазып алу (DLL жоқ, VC runtime ескі, т.б.)
+        static string PhpDiag(string php, string ini, out int code)
+        {
+            code = 0;
+            try
+            {
+                if (!File.Exists(php)) return "php.exe табылмады: " + php;
+                var psi = new ProcessStartInfo(php, $"-c \"{ini}\" -v")
+                {
+                    UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(php),
+                    RedirectStandardOutput = true, RedirectStandardError = true
+                };
+                using (var p = Process.Start(psi))
+                {
+                    var o = p.StandardOutput.ReadToEndAsync(); var e = p.StandardError.ReadToEndAsync();
+                    if (!p.WaitForExit(20000)) { try { p.Kill(); } catch { } return "php.exe жауап бермеді (антивирус?)"; }
+                    code = p.ExitCode;
+                    string txt = (e.Result + " " + o.Result).Trim();
+                    if (code == -1073741515 || code == -1073741701 || code == -1073741511) txt = "Visual C++ runtime жоқ немесе ескі (код " + code + "). " + txt;
+                    if (code == 0 && txt.StartsWith("PHP ")) txt = "php.exe іске қосылады, бірақ сервер порты ашылмады (антивирус/брандмауэр?). " + txt.Split('\n')[0];
+                    return txt.Length > 600 ? txt.Substring(0, 600) : txt;
+                }
+            }
+            catch (Exception ex) { return "php.exe: " + ex.Message; }
         }
 
         string WriteMyIni()
@@ -226,8 +324,21 @@ namespace BerikPOS
     class Agent
     {
         readonly int port;
-        public Agent(int port) { this.port = port; }
+        readonly Engine engine;
+        public Agent(int port, Engine engine = null) { this.port = port; this.engine = engine; }
         public Dictionary<string, object> Call(string action, object body = null, int timeoutMs = 330000)
+        {
+            var r = Call1(action, body, timeoutMs);
+            // Ішкі сервер (PHP) құлаған болса, қайта іске қосып, бір рет қайталаймыз
+            if (r.Str("error") == "agent" && engine != null && r.Str("retry") == "1")
+            {
+                Log.W("agent " + action + ": " + r.Str("detail"));
+                if (engine.EnsurePhp()) r = Call1(action, body, timeoutMs);
+            }
+            return r;
+        }
+
+        Dictionary<string, object> Call1(string action, object body, int timeoutMs)
         {
             try
             {
@@ -244,7 +355,11 @@ namespace BerikPOS
                 catch (WebException we) when (we.Response != null) { resp = (HttpWebResponse)we.Response; }
                 using (resp) using (var r = new StreamReader(resp.GetResponseStream(), Encoding.UTF8)) return Json.Parse(r.ReadToEnd());
             }
-            catch (Exception ex) { return new Dictionary<string, object> { ["ok"] = false, ["error"] = "agent", ["detail"] = ex.Message }; }
+            catch (Exception ex)
+            {
+                bool conn = ex is WebException we2 && (we2.Status == WebExceptionStatus.ConnectFailure || we2.Status == WebExceptionStatus.ConnectionClosed || we2.Status == WebExceptionStatus.ReceiveFailure);
+                return new Dictionary<string, object> { ["ok"] = false, ["error"] = "agent", ["detail"] = ex.Message, ["retry"] = conn ? "1" : "0" };
+            }
         }
     }
 }
