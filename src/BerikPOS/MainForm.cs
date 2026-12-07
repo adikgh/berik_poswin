@@ -69,7 +69,7 @@ namespace BerikPOS
                 splash.Text = "Терезе ашылуда...";
                 string fixedRt = Path.Combine(Paths.App, "webview2"); // Windows 7/8 үшін ішіне салынған runtime
                 var opt = new CoreWebView2EnvironmentOptions("--kiosk-printing --disable-features=msSmartScreenProtection");
-                env = await CoreWebView2Environment.CreateAsync(Directory.Exists(fixedRt) && !HasEvergreen() ? fixedRt : null, Paths.WebView, opt);
+                env = await CoreWebView2Environment.CreateAsync(Directory.Exists(fixedRt) && (!HasEvergreen() || OldWindows()) ? fixedRt : null, Paths.WebView, opt);
                 await web.EnsureCoreWebView2Async(env);
                 var cw = web.CoreWebView2;
                 cw.Settings.IsStatusBarEnabled = false;
@@ -138,6 +138,9 @@ namespace BerikPOS
             }
             catch (Exception ex) { Log.W("static: " + ex.Message); }
         }
+
+        // Windows 7 (6.1): жаңа WebView2 жұмыс істемейді, тек ішіне салынған 109 нұсқасы
+        static bool OldWindows() { var v = Environment.OSVersion.Version; return v.Major < 6 || (v.Major == 6 && v.Minor <= 1); }
 
         static bool HasEvergreen()
         {

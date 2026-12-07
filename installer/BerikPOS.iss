@@ -105,6 +105,8 @@ Type: files; Name: "{app}\www\site\config\db.php"
 function NeedWebView2: Boolean;
 var v: String;
 begin
+  // Windows 7/8/8.1: жаңа WebView2 орнамайды, программа ішіндегі 109 нұсқасын қолданады
+  if GetWindowsVersion < $0A000000 then begin Result := False; exit; end;
   // 32-бит орнатқыш: 64-бит Windows-та HKLM\SOFTWARE өзі WOW6432Node-қа бағытталады
   Result := not (RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', v) and (v <> '') and (v <> '0.0.0.0'))
         and not (RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', v) and (v <> '') and (v <> '0.0.0.0'));
