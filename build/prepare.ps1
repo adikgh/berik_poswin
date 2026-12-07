@@ -100,13 +100,21 @@ if ($Server) { Set-Content -Path (Join-Path $dist "server.txt") -Value $Server -
 
 # --- WebView2 Windows 7/8 үшін: жаңа WebView2 оларға орнамайды (MicrosoftEdgeUpdate.exe «PackageIdFromFullName» қатесі),
 #     сондықтан соңғы қолдайтын 109 Fixed Version runtime программа ішіне dist\webview2 болып салынады (2026-12-07) ---
-$wvCab = Join-Path $tmp "wv2-109-x86.cab"
-Get-File "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/671744ba-8b1f-42e2-878c-d7ae8ee081c4/Microsoft.WebView2.FixedVersionRuntime.109.0.1518.69.x86.cab" $wvCab
+# Microsoft-тың ескі cab сілтемелері жабылған (404), сондықтан NuGet-тегі WebView2.Runtime.X86 109.0.1518.78 пакеті алынады:
+# SHA256 бекітілген және ішіндегі exe/dll-дің Microsoft қолтаңбасы тексеріледі.
+$wvPkg = Join-Path $tmp "wv2-109-x86.zip"
+Get-File "https://api.nuget.org/v3-flatcontainer/webview2.runtime.x86/109.0.1518.78/webview2.runtime.x86.109.0.1518.78.nupkg" $wvPkg
+if ((Get-FileHash $wvPkg -Algorithm SHA256).Hash -ne "6686674DA8F48B4EE6E90DF85FA68A1C717311CD29D88E950FF7F0FDBD12E05B") { throw "WebView2 пакетінің SHA256 сәйкес емес" }
 $wvTmp = Join-Path $tmp "wv2"
-New-Item -ItemType Directory -Force $wvTmp | Out-Null
-& expand.exe $wvCab -F:* $wvTmp | Out-Null
+Expand-Archive $wvPkg $wvTmp -Force
 $wvExe = Get-ChildItem $wvTmp -Recurse -Filter "msedgewebview2.exe" | Select-Object -First 1
 if (!$wvExe) { throw "WebView2 109 fixed runtime ашылмады" }
+foreach ($f in @("msedgewebview2.exe", "msedge.dll", "EmbeddedBrowserWebView.dll")) {
+  $fp = Get-ChildItem $wvExe.DirectoryName -Recurse -Filter $f | Select-Object -First 1
+  if (!$fp) { continue }
+  $sig = Get-AuthenticodeSignature $fp.FullName
+  if ($sig.Status -ne "Valid" -or $sig.SignerCertificate.Subject -notmatch "Microsoft") { throw "WebView2 файлы Microsoft қолтаңбасыз: $f ($($sig.Status))" }
+}
 Move-Item $wvExe.DirectoryName (Join-Path $dist "webview2")
 Write-Host "webview2 fixed:" (Get-ChildItem (Join-Path $dist "webview2") -Recurse | Measure-Object -Property Length -Sum).Sum
 
