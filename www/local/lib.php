@@ -22,7 +22,7 @@
 	// Офлайнда сақталатын кестелер (серверге жүктеледі, pull кезінде өшірілмейді)
 	const OWN_TABLES = ['retail_orders', 'retail_orders_products', 'retail_orders_log', 'retail_shifts'];
 
-	function out($d, $code = 200) { http_response_code($code); echo json_encode($d, JSON_UNESCAPED_UNICODE); exit(); }
+	function out($d, $code = 200) { http_response_code($code); echo json_encode($d, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE); exit(); }
 	function fail($m, $code = 400, $extra = []) { out(['ok' => false, 'error' => $m] + $extra, $code); }
 	function esc($v) { return mysqli_real_escape_string(db::$connect, (string)$v); }
 	function sqlv($v) { return $v === null ? 'NULL' : "'".esc($v)."'"; }
@@ -40,6 +40,14 @@
 		rename(SET_FILE.'.tmp', SET_FILE);
 	}
 
+	// Компьютер аты: орысша Windows-та (КАССА-ПК) gethostname() UTF-8 емес (cp1251) қайтарады,
+	// сонда json_encode false беріп, серверге бос дене кететін → «компания кодын енгізіңіз» (2026-12-07, Win7)
+	function host_name() {
+		$h = (string)gethostname();
+		if ($h !== '' && !mb_check_encoding($h, 'UTF-8')) $h = @mb_convert_encoding($h, 'UTF-8', 'Windows-1251') ?: '';
+		return $h !== '' ? $h : 'Касса';
+	}
+
 	// Серверге сұраныс
 	function api($path, $data = null, $timeout = 60) {
 		$s = settings();
@@ -50,7 +58,7 @@
 		curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => $h, CURLOPT_CONNECTTIMEOUT => 8,
 			CURLOPT_TIMEOUT => $timeout, CURLOPT_ENCODING => '']);
 		if (ini_get('curl.cainfo')) curl_setopt($ch, CURLOPT_CAINFO, ini_get('curl.cainfo'));
-		if ($data !== null) { curl_setopt($ch, CURLOPT_POST, true); curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data, JSON_UNESCAPED_UNICODE)); }
+		if ($data !== null) { curl_setopt($ch, CURLOPT_POST, true); curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE)); }
 		$t0 = microtime(true);
 		$body = curl_exec($ch);
 		$code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);

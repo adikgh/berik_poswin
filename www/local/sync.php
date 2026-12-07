@@ -28,7 +28,7 @@
 		if (!preg_match('#^https?://[a-z0-9.\-]+(:\d+)?(/.*)?$#i', $server)) fail('bad_server');
 		// Сервер ауыстырғанда кіру сәтсіз болса, ескі байланыс сақталып қалады
 		$old = settings(); $s = $old; $s['server'] = rtrim($server, '/'); unset($s['token']); save_settings($s);
-		$r = api('login.php', ['company_code' => @$in['company_code'], 'branch_id' => (int)@$in['branch_id'], 'device_name' => gethostname()]);
+		$r = api('login.php', ['company_code' => @$in['company_code'], 'branch_id' => (int)@$in['branch_id'], 'device_name' => host_name()]);
 		if (!$r['json']) { save_settings($old); fail('no_connection', 502, ['detail' => $r['err']]); }
 		if (!@$r['json']['ok']) { save_settings($old); out($r['json'], 400); }
 		$s['token'] = $r['json']['token']; $s['device_id'] = $r['json']['device_id'];
