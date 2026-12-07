@@ -365,7 +365,8 @@ namespace BerikPOS
                 if (st == CoreWebView2PrintStatus.Succeeded) return;
                 if (st == CoreWebView2PrintStatus.PrinterUnavailable)
                     Ui.Msg(this, "Принтер табылмады: " + printer + "\nWi‑Fi белгішесі ▸ «Принтер» арқылы чек принтерін таңдаңыз.", "Чек басылмады", error: true);
-                else
+                // Windows 7 + WebView2 109: чек шығып тұрса да OtherError қайтарады (2026-12-07), сондықтан онда хабар шығармаймыз
+                else if (!(OldWindows() && st == CoreWebView2PrintStatus.OtherError))
                     Ui.Msg(this, "Принтер қосулы ма, қағазы бар ма тексеріңіз.\n(" + st + ")", "Чек басылмады", error: true);
             }
             catch (Exception ex)
