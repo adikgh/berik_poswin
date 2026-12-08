@@ -1,5 +1,5 @@
 <?php
-	// Жергілікті синхрон: ?a=status | setup | menu | push | state | auto
+	// Жергілікті синхрон: ?a=status | setup | menu | push | state | auto | num_opt
 	//  setup — бірінші кіру (сервер, компанияның 4 санды коды, точка) + бүкіл деректі тарту
 	//  menu  — менюді (анықтамалықтарды) серверден қайта тарту
 	//  push  — офлайн жазбаларды серверге жүктеу (батырма)
@@ -57,6 +57,19 @@
 		// Админдегі баптаулар (автомат чек, чек түрлері, меню, стоп-лист) 15 минут сайын өзі келеді — «Менюді жаңарту» баспай-ақ (user 2026-11-25)
 		if (@$s['pull_ver'] !== APP_VER || strtotime((string)@$s['last_pull']) < time() - 900) { try { $r['pull'] = pull(); } catch (Throwable $e) { $r['pull'] = ['ok' => false, 'error' => $e->getMessage()]; } }
 		out($r);
+	}
+	// Программа мәзірі ▸ «Заказ нөмірі»: компанияның нөмірлеу режимі (серверде company.order_num_mode). Тек интернетпен.
+	// body {"num_mode": 0|1} болса жазады, кейін state — касса жаңа шекті (offline_num) бірден алады
+	if ($a == 'num_opt') {
+		$s = settings();
+		if (empty($s['token'])) out(['ok' => false, 'error' => 'not_linked']);
+		$set = is_array($in) && array_key_exists('num_mode', $in);
+		$r = api('opt.php', $set ? ['num_mode' => (int)$in['num_mode']] : null, 20);
+		if (!$r['json']) out(['ok' => false, 'error' => 'no_connection', 'detail' => $r['err'] ?: 'http_'.$r['code']]);
+		if (!@$r['json']['ok']) out(['ok' => false, 'error' => @$r['json']['error'] ?: 'http_'.$r['code']]);
+		if ($set) { $lock = lock(); try { state(); } catch (Throwable $e) {} }
+		$loc = 0; try { $loc = (int)@row("SELECT max(max_num) n FROM offline_num")['n']; } catch (Throwable $e) {}
+		out($r['json'] + ['floor' => $loc]);
 	}
 	// Программа жаңарту Windows 7-де: .NET GitHub-қа TLS арқылы қосыла алмайды, сондықтан PHP curl (OpenSSL) арқылы (2026-12-07)
 	if ($a == 'upd_release') {
