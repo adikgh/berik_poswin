@@ -31,8 +31,13 @@ namespace BerikPOS
         {
             Text = "Berik POS";
             BackColor = Ui.Bg;
-            WindowState = FormWindowState.Maximized;
             MinimumSize = new Size(800, 600);
+            KeyPreview = true;
+            // Толық экран (user 2026-12-08, Wipon сияқты): программа бірден жиексіз толық экранда ашылады, тапсырмалар жолағы да жабылады.
+            // F11 (немесе мәзір ▸ «Толық экран») ауыстырады, таңдау fullscreen.txt-ке сақталады.
+            if (FsSaved()) FormBorderStyle = FormBorderStyle.None;
+            WindowState = FormWindowState.Maximized;
+            KeyDown += (s, e) => { if (e.KeyCode == Keys.F11) { e.Handled = true; ToggleFs(); } };
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             Button B(string t, EventHandler h) { var b = new Button { Text = t, Dock = DockStyle.Right, Width = 150, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9.5f) }; b.FlatAppearance.BorderSize = 0; b.Click += h; return b; }
@@ -167,6 +172,25 @@ namespace BerikPOS
         // Басып шығару баптаулары (Data\print.txt, key=value): қағаз, шеттері, масштаб, көшірме, бағдар, түс, колонтитул.
         // Браузердің «Печать» терезесіндегі баптаулар сияқты, бірақ бір рет сақталады да, чек диалогсыз шығады.
         static string OptsFile => Path.Combine(Paths.Data, "print.txt");
+        static string FsFile => Path.Combine(Paths.Data, "fullscreen.txt");
+        static bool FsSaved() { try { return !File.Exists(FsFile) || File.ReadAllText(FsFile).Trim() != "0"; } catch { return true; } }
+        bool IsFs => FormBorderStyle == FormBorderStyle.None;
+        DateTime fsAt;
+        void ToggleFs()
+        {
+            // F11 веб беттен де (JS), WebView2 үдеткіш пернесі ретінде форманың KeyDown-ынан да келуі мүмкін: екі рет ауыспасын
+            if ((DateTime.UtcNow - fsAt).TotalMilliseconds < 500) return;
+            fsAt = DateTime.UtcNow;
+            bool on = !IsFs;
+            SuspendLayout();
+            WindowState = FormWindowState.Normal; // Maximized күйінде стильді ауыстырса, тапсырмалар жолағы жабылмай қалады
+            FormBorderStyle = on ? FormBorderStyle.None : FormBorderStyle.Sizable;
+            WindowState = FormWindowState.Maximized;
+            ResumeLayout();
+            try { Directory.CreateDirectory(Paths.Data); File.WriteAllText(FsFile, on ? "1" : "0"); } catch { }
+            Log.W("fullscreen: " + (on ? "on" : "off"));
+            PushBar();
+        }
         static Dictionary<string, string> Opts()
         {
             var d = new Dictionary<string, string> { ["paper"] = "printer", ["margin"] = "0", ["scale"] = "100", ["copies"] = "1", ["orient"] = "portrait", ["color"] = "color", ["header"] = "0", ["rw"] = "0", ["len"] = "0" };
@@ -565,7 +589,7 @@ namespace BerikPOS
             try
             {
                 var cw = web.CoreWebView2; if (cw == null) return;
-                _ = cw.ExecuteScriptAsync("window.__bpw&&window.__bpw({on:" + (netUp ? "true" : "false") + ",pending:" + barPending + ",last:" + J(barLast) + ",busy:" + J(barBusy) + ",ver:" + J(Program.Version) + "})");
+                _ = cw.ExecuteScriptAsync("window.__bpw&&window.__bpw({on:" + (netUp ? "true" : "false") + ",pending:" + barPending + ",last:" + J(barLast) + ",busy:" + J(barBusy) + ",ver:" + J(Program.Version) + ",fs:" + (IsFs ? "true" : "false") + "})");
             }
             catch { }
         }
@@ -635,6 +659,7 @@ namespace BerikPOS
                 case "bpw:update": await Updater.Check(this, () => Sync("push", false), true); break;
                 case "bpw:server": await ChangeServer(); break;
                 case "bpw:diag": await ShowDiag(); break;
+                case "bpw:fs": ToggleFs(); break;
             }
         }
         // Онлайн/Офлайн белгісі «Касса-…» блогында (аты мен иконкасының жанында); басқанда толығы ашылады
@@ -660,6 +685,7 @@ function draw(){
  el.querySelector('.bpw_ic').innerHTML=st.on?ON:OFF;
  var n=el.querySelector('.bpw_n');n.style.display=st.pending>0?'':'none';n.textContent=st.pending;
  el.querySelector('.bpw_s').textContent=st.busy||(st.on?'● Онлайн':'● Офлайн');
+ var fs=el.querySelector('.bpw_fs');if(fs)fs.textContent=st.fs?'Толық экраннан шығу':'Толық экран';
  el.querySelector('.bpw_h').innerHTML='Жүктелмеген заказ: <b>'+st.pending+'</b><br>Соңғы жүктеу: '+String(st.last).replace(/</g,'&lt;')+'<br>Нұсқа: '+String(st.ver||'');
 }
 function mount(){
@@ -674,7 +700,8 @@ function mount(){
  +'<div class=""bpw_i"" data-c=""bpw:num"">Заказ нөмірі</div>'
  +'<div class=""bpw_i"" data-c=""bpw:update"">Программаны жаңарту</div>'
  +'<div class=""bpw_i"" data-c=""bpw:server"">Сервер</div>'
- +'<div class=""bpw_i"" data-c=""bpw:diag"">Диагностика</div></div>';
+ +'<div class=""bpw_i"" data-c=""bpw:diag"">Диагностика</div>'
+ +'<div class=""bpw_i"" data-c=""bpw:fs""><span class=""bpw_fs"">Толық экраннан шығу</span> <span style=""color:#999;font-weight:500"">F11</span></div></div>';
  var host=document.querySelector('.ub1_lx');
  if(host){host.insertBefore(el,host.firstChild);}else{el.__fix=true;document.body.appendChild(el);}
  el.addEventListener('click',function(e){
@@ -686,6 +713,7 @@ function mount(){
  document.addEventListener('click',function(e){if(el.__open&&!el.contains(e.target)){el.__open=false;draw();}});
  draw();
 }
+document.addEventListener('keydown',function(e){if(e.key==='F11'){e.preventDefault();msg('bpw:fs');}},true);
 window.__bpw=function(s){st=s;if(document.body)mount();draw();};
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount);else mount();
 })();";
