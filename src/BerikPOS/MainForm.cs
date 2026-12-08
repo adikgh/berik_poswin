@@ -631,6 +631,7 @@ namespace BerikPOS
                 case "bpw:menu": await Sync("menu", true); break;
                 case "bpw:push": await Sync("push", true); break;
                 case "bpw:printer": OpenPrinters(); break;
+                case "bpw:num": await OpenNumbering(); break;
                 case "bpw:update": await Updater.Check(this, () => Sync("push", false), true); break;
                 case "bpw:server": await ChangeServer(); break;
                 case "bpw:diag": await ShowDiag(); break;
@@ -670,6 +671,7 @@ function mount(){
  +'<div class=""bpw_i"" data-c=""bpw:push"">Серверге жүктеу</div>'
  +'<div class=""bpw_i"" data-c=""bpw:menu"">Менюді жаңарту</div>'
  +'<div class=""bpw_i"" data-c=""bpw:printer"">Принтер</div>'
+ +'<div class=""bpw_i"" data-c=""bpw:num"">Заказ нөмірі</div>'
  +'<div class=""bpw_i"" data-c=""bpw:update"">Программаны жаңарту</div>'
  +'<div class=""bpw_i"" data-c=""bpw:server"">Сервер</div>'
  +'<div class=""bpw_i"" data-c=""bpw:diag"">Диагностика</div></div>';
@@ -785,6 +787,51 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
                 f.AcceptButton = ok;
                 f.Finish(Math.Max(300, Screen.FromControl(this).WorkingArea.Height - 190));
                 if (f.ShowDialog(this) == DialogResult.OK) SaveAll();
+            }
+            _ = Refresh2();
+        }
+
+        // Заказ нөмірі: компанияның нөмірлеу режимі (серверде company.order_num_mode, админдегі «Тапсырыс нөмірі» сол баптау).
+        // Бөлек — әр точка 1-ден; Ортақ — барлық точка бір ретпен (касса сервердің бүгінгі ең үлкен нөмірінен жалғастырады,
+        // офлайнда екі точка бір нөмір берсе, сервер жаңа нөмір беріп, кассаны өзі түзетеді). Интернет керек. (2026-12-08)
+        async Task OpenNumbering()
+        {
+            if (agent == null) return;
+            var st = await Task.Run(() => agent.Call("num_opt", null, 30000));
+            if (!st.Bool("ok"))
+            {
+                string e = st.Str("error");
+                Ui.Msg(this, e == "no_connection" ? "Серверге қосылу мүмкін болмады. Заказ нөмірін баптау үшін интернет керек."
+                    : e == "no_column" || e == "http_404" ? "Серверде бұл баптау әлі жоқ (сервер жаңартылмаған)."
+                    : "Баптауды алу мүмкін болмады: " + e, "Заказ нөмірі", error: true);
+                return;
+            }
+            int mode = st.Int("num_mode"), branches = st.Int("branches"), max = st.Int("max"), floor = st.Int("floor");
+            using (var f = new UiForm("Заказ нөмірі", 560))
+            {
+                int cw = f.Inner;
+                var c1 = new UiCard("Нөмірлеу", cw);
+                var seg = c1.Row("Заказ нөмірі", "Бөлек — әр точка 1-ден бастайды (бөлек ғимарат). Ортақ — барлық точка бір ретпен (бір ас үй). Нөмір күнде 06:00-де 1-ден басталады.",
+                    new UiSeg("0", "Точка бойынша бөлек", "1", "Ортақ нөмір"), true);
+                seg.Value = mode == 1 ? "1" : "0";
+                var c2 = new UiCard("Бүгін", cw);
+                c2.Row("Сервердегі ең үлкен нөмір", "Барлық точка бойынша, 06:00-ден бері", new Label { Text = max.ToString(), Font = Ui.Semi(12f), ForeColor = Ui.Text, AutoSize = true, BackColor = Ui.Card });
+                if (mode == 1) c2.Row("Кассадағы шек", "Офлайнда касса осыдан кейінгі нөмірді береді", new Label { Text = floor.ToString(), Font = Ui.Semi(12f), ForeColor = Ui.Text, AutoSize = true, BackColor = Ui.Card });
+                f.AddBody(c1);
+                if (branches < 2) f.AddBody(Ui.Para("Компанияда бір ғана точка: ортақ нөмір бірнеше точка болғанда керек.", Ui.F(9.5f), Ui.Muted, cw));
+                f.AddBody(c2);
+                f.AddBody(Ui.Para("Баптау бүкіл компанияға ортақ: админдегі «Компания баптаулары ▸ Точкалар ▸ Тапсырыс нөмірі» де осы.", Ui.F(9.5f), Ui.Muted, cw));
+                var ok = new UiButton("Сақтау", UiButton.Kind.Dark) { DialogResult = DialogResult.OK };
+                var cancel = new UiButton("Жабу", UiButton.Kind.Light) { DialogResult = DialogResult.Cancel };
+                f.AddFoot(ok, cancel);
+                f.AcceptButton = ok; f.CancelButton = cancel;
+                f.Finish();
+                if (f.ShowDialog(this) != DialogResult.OK || seg.Value == (mode == 1 ? "1" : "0")) return;
+                int nm = seg.Value == "1" ? 1 : 0;
+                var r = await Task.Run(() => agent.Call("num_opt", new Dictionary<string, object> { ["num_mode"] = nm }, 120000));
+                Log.W("num_opt set " + nm + ": " + (r.Bool("ok") ? "ok" : r.Str("error")));
+                if (r.Bool("ok")) Ui.Msg(this, nm == 1 ? "Ортақ нөмір қосылды. Касса сервердің бүгінгі ең үлкен нөмірінен (" + r.Int("max") + ") жалғастырады." : "Енді әр точка өз нөмірін 1-ден бастайды.", "Заказ нөмірі");
+                else Ui.Msg(this, "Сақталмады: " + (r.Str("error") == "no_connection" ? "серверге қосылу мүмкін болмады." : r.Str("error")), "Заказ нөмірі", error: true);
             }
             _ = Refresh2();
         }
