@@ -79,9 +79,9 @@
 		$b = curl_exec($ch); $err = curl_error($ch); curl_close($ch);
 		$j = json_decode((string)$b, true);
 		if (!is_array($j) || empty($j['tag_name'])) fail('no_connection', 502, ['detail' => $err]);
-		$url = null;
-		foreach ((array)@$j['assets'] as $as) if (preg_match('/\.exe$/i', (string)@$as['name'])) $url = $as['browser_download_url'];
-		out(['ok' => true, 'tag' => $j['tag_name'], 'url' => $url]);
+		$url = null; $size = 0;
+		foreach ((array)@$j['assets'] as $as) if (preg_match('/\.exe$/i', (string)@$as['name'])) { $url = $as['browser_download_url']; $size = (int)@$as['size']; }
+		out(['ok' => true, 'tag' => $j['tag_name'], 'url' => $url, 'size' => $size]);
 	}
 	if ($a == 'upd_download') {
 		$url = (string)@$in['url']; $file = (string)@$in['file'];

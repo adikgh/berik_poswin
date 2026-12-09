@@ -21,6 +21,10 @@ SolidCompression=yes
 ; 32-бит программа: Windows 7/8/10/11, 32-бит те 64-бит те
 MinVersion=6.1sp1
 PrivilegesRequired=admin
+; Программа өзі жаңартқанда /CURRENTUSER береді: C:\BerikPOS папкасына Users жаза алады, сондықтан әкімші рұқсаты (UAC) керек емес.
+; Сәтсіз болса, программа әкімші рұқсатымен қайта іске қосады (Updater.cs). Мұндай жаңартуда өшіру жазбасы мен белгішелер өзгермейді.
+PrivilegesRequiredOverridesAllowed=commandline
+Uninstallable=IsAdminInstallMode
 SetupIconFile=..\src\BerikPOS\app.ico
 UninstallDisplayIcon={app}\BerikPOS.exe
 CloseApplications=yes
@@ -76,8 +80,8 @@ Name: "desktopicon"; Description: "Жұмыс үстеліне белгіше қ
 
 [Dirs]
 ; Программа өз папкасына жаза алуы керек (db.php, иконкалар)
-Name: "{app}"; Permissions: users-modify
-Name: "{commonappdata}\BerikPOS"; Permissions: users-modify
+Name: "{app}"; Permissions: users-modify; Check: IsAdminInstallMode
+Name: "{commonappdata}\BerikPOS"; Permissions: users-modify; Check: IsAdminInstallMode
 
 [Files]
 Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -87,8 +91,8 @@ Source: "vc_redist.x86.exe"; DestDir: "{app}\redist"; Flags: ignoreversion
 Source: "ndp48-web.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedNet48
 
 [Icons]
-Name: "{group}\Berik POS"; Filename: "{app}\BerikPOS.exe"
-Name: "{autodesktop}\Berik POS"; Filename: "{app}\BerikPOS.exe"; Tasks: desktopicon
+Name: "{group}\Berik POS"; Filename: "{app}\BerikPOS.exe"; Check: IsAdminInstallMode
+Name: "{autodesktop}\Berik POS"; Filename: "{app}\BerikPOS.exe"; Tasks: desktopicon; Check: IsAdminInstallMode
 
 [Run]
 Filename: "{tmp}\ndp48-web.exe"; Parameters: "/q /norestart"; StatusMsg: ".NET Framework 4.8 орнатылуда (интернет керек, бірнеше минут)..."; Check: NeedNet48; Flags: waituntilterminated
@@ -96,7 +100,7 @@ Filename: "{app}\redist\vc_redist.x86.exe"; Parameters: "/install /quiet /norest
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "WebView2 орнатылуда..."; Check: NeedWebView2; Flags: waituntilterminated
 Filename: "{app}\BerikPOS.exe"; Description: "Berik POS ашу"; Flags: nowait postinstall skipifsilent
 ; Жаңартудан кейін (/SILENT) программа өзі ашылады
-Filename: "{app}\BerikPOS.exe"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\BerikPOS.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
 [UninstallDelete]
 Type: files; Name: "{app}\www\site\config\db.php"
@@ -127,6 +131,19 @@ function NeedNet48: Boolean;
 var n: Cardinal;
 begin
   Result := not (RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', n) and (n >= 528040));
+end;
+
+// Әкімші рұқсатынсыз жаңартуда (/CURRENTUSER) VC++/.NET/WebView2 орнату мүмкін емес: керек болса тоқтаймыз,
+// программа сонда әкімші рұқсатымен қайта іске қосады
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if not IsAdminInstallMode then
+    if NeedVC or NeedNet48 or NeedWebView2 or not DirExists(ExpandConstant('{sd}\BerikPOS')) then
+    begin
+      Log('Non-admin update is not possible here, admin install needed');
+      Result := False;
+    end;
 end;
 
 // Жаңартар алдында ескі программаны жабу (база дұрыс жабылуы үшін ол өзі тоқтатады)
